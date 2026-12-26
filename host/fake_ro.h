@@ -46,6 +46,11 @@ typedef struct
   void *log;                     /* FILE *: drawing commands for screenshots */
   int plot_x[2], plot_y[2];      /* the last two plot points */
   unsigned text_fg, text_bg, gcol;
+  int iconbar_sprite_asked, iconbar_w, iconbar_h;     /* Wimp_SpriteOp 40 on !groove */
+  int mwc_workers;               /* worker cores MWC offers (pthread_mwc_workers_np) */
+  void (*wait_hook) (void);      /* in Wimp_Poll, before anything: let a worker run */
+  void (*lock_hook) (void);      /* around the script's own work in Wimp_Poll */
+  void (*unlock_hook) (void);
 } fake_state;
 
 extern fake_state fake;

@@ -161,8 +161,12 @@ SoftMIDI or a SoundFont.
 
 ## Building
 
-With [riscos-crossdev](https://github.com/adyoull/riscos-crossdev) (v1.14 or
-later) checked out beside this directory:
+With [riscos-crossdev](https://github.com/adyoull/riscos-crossdev) (v1.20 or
+later) checked out beside this directory, and UnixLib 5.0.3.19 or later
+(Groove calls its `pthread_mwc_workers_np`). Until a crossdev release
+carries 5.0.3.19, put riscos-unixlib's v5.0.3.19 `libunixlib.a` and
+`pthread.h` into the toolchain, and build with `TICKER_BLOCK=800` (crossdev's
+UnixLib check expects 5.0.3.18's 640-byte pthread block):
 
 ```sh
 make RCD_DIR=../riscos-crossdev     # out/Groove.zip: unzip on RISC OS, run !Groove
@@ -188,7 +192,7 @@ import all eight too.
 | `engine/` | The portable engine: song model, sequencer, synths, drums, mixer, loops, files. No RISC OS calls. `gm.c` plays SoundFont sounds through libmidisynth; `midifile.c` imports and exports MIDI files; `maestro.c` imports Maestro music; `place.c` cuts imported notes into regions; `history.c` is Undo. |
 | `riscos/` | The Wimp front end, drawing, and the sound path: the engine renders on null events into a ring buffer in the RMA, and a small SharedSound handler (`handler.s`) copies it out. |
 | `third_party/softmidi/` | SoftMIDI's libmidisynth 0.5.0, unmodified (MIT). |
-| `app/` | `!Run`, `!Boot`, `!Help`, the icon PNGs (made into `!Sprites` by `png2sprite.py`) and `Licences/`. |
+| `app/` | `!Run`, `!Boot`, `!Help`, the icon (`groove-1024.png`, made into `!Sprites` and `!Sprites11` by `mksprites.py`, Strada's sprite maker) and `Licences/`. |
 | `docs/guide/` | The User guide, shipped in `!Groove.Guide`. |
 | `host/` | The Linux tests and the fake RISC OS they run against. |
 

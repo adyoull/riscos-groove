@@ -134,12 +134,32 @@ static void consume_audio (void)
     }
 }
 
+/* UnixLib 5.0.3.19's MWC calls: the test says how many worker cores there
+   are; the threads are the host's own. */
+int pthread_mwc_workers_np (void) { return fake.mwc_workers; }
+int pthread_attr_setmwc_np (void *attr, int on) { (void) attr; (void) on; return 0; }
+
+static void poll_inner (int mask, int *b, int *reason);
+
 static void poll (int mask, int *b, int *reason)
 {
-  int i;
   fake.time += 2;
   fake.polls++;
   consume_audio ();
+  /* The app let go of its lock for Wimp_Poll: a worker can render now.
+     The script then works on the app's state, so it takes the lock. */
+  if (fake.wait_hook)
+    fake.wait_hook ();
+  if (fake.lock_hook)
+    fake.lock_hook ();
+  poll_inner (mask, b, reason);
+  if (fake.unlock_hook)
+    fake.unlock_hook ();
+}
+
+static void poll_inner (int mask, int *b, int *reason)
+{
+  int i;
   /* Redraws first, as the Wimp does. */
   for (i = 0; i < FAKE_WINDOWS; i++)
     if (fake.w[i].used && fake.w[i].open && fake.w[i].dirty)
@@ -215,6 +235,11 @@ _kernel_oserror *_swix (int swi, unsigned mask, ...)
       out[0] = 0x1000 + i * 0x100;
       break;
     case Wimp_CreateIcon:
+      if (b[0] == -1)               /* the icon bar (right): its box */
+        {
+          fake.iconbar_w = b[3] - b[1];
+          fake.iconbar_h = b[4] - b[2];
+        }
       out[0] = 0;
       break;
     case Wimp_OpenWindow:
@@ -410,6 +435,13 @@ _kernel_oserror *_swix (int swi, unsigned mask, ...)
       break;
     case OS_ReadMonotonicTime:
       out[0] = fake.time;
+      break;
+    case Wimp_SpriteOp:
+      /* 40: read a sprite's size, as !Sprites' !groove is (90 dpi) */
+      if (r[0] != 40 || strcmp ((const char *) r[2], "!groove") != 0)
+        fail ("Wimp_SpriteOp: reason or sprite", swi);
+      out[3] = 40; out[4] = 37; out[6] = 0x301680B5;
+      fake.iconbar_sprite_asked++;
       break;
     case OS_ReadModeVariable:
       /* A 1920 x 1080 mode, 2 OS units a pixel (fake.screen_px overrides). */

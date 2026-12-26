@@ -52,7 +52,7 @@ a { color:#1f5fa8; }
 <h1>Groove User Guide</h1>
 <p>Making music on RISC OS</p>
 <p>Start here if you've never made music on a computer before. If you have, the Technical Stuff boxes and Chapter 19 are for you.</p>
-<span class="badge">Groove 0.4.4</span>
+<span class="badge">Groove 0.4.5</span>
 </div>
 </header>
 <main>
@@ -139,6 +139,7 @@ a { color:#1f5fa8; }
 </table>
 
 <div class="box tech"><b class="label">TECHNICAL STUFF</b>Groove's own instruments and drums are synthesised as you play: there are no sample files to load, which is why a song file is only a few kilobytes. Sound is made 44,100 times a second in stereo and handed to RISC OS through SharedSound, so Groove mixes happily with other programs' sound.</div>
+<div class="box tech"><b class="label">TECHNICAL STUFF</b>If <b>MWC</b> is loaded (it comes in !Cores), Groove makes its sound on another core of the processor, so playing carries on smoothly while the desktop is busy, and the first core is left for the windows. MWC isn't needed: without it Groove makes its sound on the first core, as it always has. To keep it there with MWC loaded, type <code>*Set Groove$MWC 0</code> before starting Groove. Don't load any other multicore module at the same time as MWC: the machine will crash.</div>
 
 <h3 class="chapter" id="ch2"><span>2</span> Installing and starting</h3>
 

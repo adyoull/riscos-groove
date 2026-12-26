@@ -377,6 +377,19 @@ static void sender (void *ctx, unsigned frame, unsigned cmd)
 {
   int next = (out_w + 1) % OUT_Q;
   (void) ctx;
+  if (sound_in_worker ())
+    {
+      /* Rendering on a worker core: no SWIs from here (they would wait
+         for core 0 with the engine locked). midiout_poll, on the main
+         thread, sends it: frame 0 is "now". A full queue drops it. */
+      if (next != out_r)
+        {
+          out_q[out_w].frame = frame;
+          out_q[out_w].cmd = cmd;
+          out_w = next;
+        }
+      return;
+    }
   if (frame == 0 || next == out_r)
     {
       tx (cmd);                 /* now (or, if the queue is full, early rather than never) */

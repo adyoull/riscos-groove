@@ -55,16 +55,17 @@ checks: $(OUT)/groove
 	$(CHECK_ALL) $(OUT)/groove
 	$(CHECK_UNALIGNED) -Iengine -Iriscos $(SM_INC) $(ENGINE) $(RISCOS)
 
-$(OUT)/!Sprites,ff9: app/groove.png app/sm-groove.png app/png2sprite.py
+# Strada's sprite maker: 8-bit alpha, 90 and 180 dpi (app/mksprites.py).
+$(OUT)/!Sprites,ff9 $(OUT)/!Sprites11,ff9 &: app/groove-1024.png app/mksprites.py
 	@mkdir -p $(OUT)
-	python3 app/png2sprite.py $@ '!groove=app/groove.png' 'sm!groove=app/sm-groove.png'
+	python3 app/mksprites.py $(OUT)
 
 APPFILES := app/!Run,feb app/!Boot,feb app/!Help,fff
-$(OUT)/Groove.zip: $(OUT)/groove $(OUT)/!Sprites,ff9 $(APPFILES) $(wildcard app/Licences/*) docs/guide/index.html $(wildcard docs/guide/images/*.png) | checks
+$(OUT)/Groove.zip: $(OUT)/groove $(OUT)/!Sprites,ff9 $(OUT)/!Sprites11,ff9 $(APPFILES) $(wildcard app/Licences/*) docs/guide/index.html $(wildcard docs/guide/images/*.png) | checks
 	rm -rf $(OUT)/!Groove && mkdir -p $(OUT)/!Groove
 	$(RO_STRIP) -o $(OUT)/groove.stripped $(OUT)/groove
 	$(ELF2AIF) -e $(OUT)/groove.stripped $(OUT)/!Groove/!RunImage,ff8 >/dev/null
-	cp $(APPFILES) $(OUT)/!Sprites,ff9 $(OUT)/!Groove/
+	cp $(APPFILES) $(OUT)/!Sprites,ff9 $(OUT)/!Sprites11,ff9 $(OUT)/!Groove/
 	mkdir -p $(OUT)/!Groove/Licences
 	cp app/Licences/*,fff $(OUT)/!Groove/Licences/
 	mkdir -p $(OUT)/!Groove/Guide/images
@@ -128,6 +129,7 @@ $(OUT)/test_ui: host/test_ui.c host/fake_ro.c host/fake_ro.h host/fake_font.h $(
 	    $(filter-out riscos/main.c,$(RISCOS)) $(ENGINE) $(SOFTMIDI) -lpthread -lm
 test-ui: $(OUT)/test_ui $(TEST_SF)
 	GROOVE_TEST_SOUNDFONT=$(TEST_SF) $(OUT)/test_ui
+	GROOVE_TEST_SOUNDFONT=$(TEST_SF) GROOVE_TEST_MWC=3 $(OUT)/test_ui
 
 shots: test-ui
 	python3 host/shots.py /tmp/groove_shots/*.log $(OUT)/screenshots

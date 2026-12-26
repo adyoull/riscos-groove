@@ -41,6 +41,7 @@ _kernel_oserror *_swix (int swi, unsigned mask, ...);
 #define Wimp_GetWindowOutline    0x400E0
 #define Wimp_PollIdle            0x400E1
 #define Wimp_SendMessage         0x400E7
+#define Wimp_SpriteOp            0x400E9
 #define Hourglass_On             0x406C0
 #define Hourglass_Off            0x406C1
 #define ColourTrans_SetGCOL      0x40743

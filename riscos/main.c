@@ -28,7 +28,9 @@ void app_error (const char *msg)
   _kernel_oserror e;
   e.errnum = 0;
   snprintf (e.errmess, sizeof e.errmess, "%s", msg);
+  sound_unlock ();              /* the worker plays on while the box is up */
   _swix (Wimp_ReportError, _INR (0, 2), &e, 1, APP_NAME);
+  sound_lock ();
 }
 
 void app_check (const _kernel_oserror *e)
@@ -43,7 +45,9 @@ static int ask (const char *msg)          /* 1 = OK, 0 = Cancel */
   int r = 2;
   e.errnum = 0;
   snprintf (e.errmess, sizeof e.errmess, "%s", msg);
+  sound_unlock ();
   _swix (Wimp_ReportError, _INR (0, 2) | _OUT (1), &e, 3, APP_NAME, &r);
+  sound_lock ();
   return r == 1;
 }
 
@@ -1233,11 +1237,32 @@ static void null_event (void)
     }
 }
 
+/* A sprite's size in OS units, from the Wimp's pool (!Sprites or
+   !Sprites11, whichever suits the screen); 68 x 68 if it can't say. */
+static void sprite_size (const char *name, int *w, int *h)
+{
+  int pw, ph, mode, xe = 1, ye = 1;
+  *w = *h = 68;
+  if (_swix (Wimp_SpriteOp, _IN (0) | _IN (2) | _OUT (3) | _OUT (4) | _OUT (6),
+             40, name, &pw, &ph, &mode))
+    return;
+  _swix (OS_ReadModeVariable, _INR (0, 1) | _OUT (2), mode, 4, &xe);
+  _swix (OS_ReadModeVariable, _INR (0, 1) | _OUT (2), mode, 5, &ye);
+  if (pw > 0 && ph > 0 && xe >= 0 && xe <= 3 && ye >= 0 && ye <= 3)
+    {
+      *w = pw << xe;
+      *h = ph << ye;
+    }
+}
+
 static int create_iconbar_icon (void)
 {
-  int b[9];
+  int b[9], w, h;
+  /* As big as the sprite (0.4.5's is 80 OS units wide): a fixed box
+     would clip it. */
+  sprite_size ("!groove", &w, &h);
   b[0] = -1;
-  b[1] = 0; b[2] = 0; b[3] = 68; b[4] = 68;
+  b[1] = 0; b[2] = 0; b[3] = w; b[4] = h;
   b[5] = 0x301A;                /* sprite, centred, click */
   memcpy (&b[6], "!groove", 8);
   return (app_create_error = _swix (Wimp_CreateIcon, _INR (0, 1) | _OUT (0), 0, b, &iconbar_icon)) != NULL;
@@ -1360,6 +1385,8 @@ static int init (void)
   browser_open ();
   /* The input focus too, so Space and musical typing work straight away. */
   _swix (Wimp_SetCaretPosition, _INR (0, 5), app.w_main, -1, 0, 0, 1 << 25, -1);
+  /* Sound on a worker core, if MWC has one (else on our null events). */
+  sound_start (app.eng);
   startlog_stage ("running");
   return 0;
 }
@@ -1377,6 +1404,7 @@ int main (void)
       int busy;
       midi |= midiout_pending ();
       busy = gr_busy (app.eng) || app.drag || keys_held () || midi;
+      sound_unlock ();          /* the worker renders while we wait */
       if (busy)
         {
           int now;
@@ -1386,6 +1414,7 @@ int main (void)
         }
       else
         e = _swix (Wimp_Poll, _INR (0, 1) | _OUT (0), 1, b, &reason);
+      sound_lock ();
       if (e)
         {
           startlog_fail ("Wimp_Poll", e);
@@ -1439,6 +1468,7 @@ int main (void)
       sound_fill (app.eng);     /* events can be slow: top up again */
       midiout_poll ();
     }
+  sound_stop ();                /* the worker first: it uses the engine */
   gr_stop (app.eng);
   midiin_quit ();               /* "Groove" leaves MIDI Support's map */
   sound_close ();

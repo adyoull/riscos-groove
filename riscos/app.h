@@ -252,5 +252,12 @@ void sound_fill (gr_engine *e);
 int  sound_latency (void);                     /* frames queued, not yet heard */
 unsigned sound_underruns (void);
 void sound_close (void);
+void sound_start (gr_engine *e);               /* the worker core, if MWC has one */
+void sound_stop (void);
+void sound_lock (void);                        /* the engine, while the worker renders */
+void sound_unlock (void);
+int  sound_on_worker (void);
+int  sound_in_worker (void);                   /* called from the worker thread? */
+const char *sound_where (void);                /* "on another core (MWC, 3 workers)" */
 
 #endif

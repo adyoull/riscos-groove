@@ -1715,9 +1715,37 @@ int fake_script (int *b, int *reason)
   return 0;                       /* the end: the fake sends Message_Quit */
 }
 
+/* GROOVE_TEST_MWC=n: the whole script again, with MWC offering n worker
+   cores, so the sound is rendered by a thread of its own all the while
+   the script works the windows. In each Wimp_Poll the thread gets real
+   time until the ring is well filled (the fake handler plays 2 cs a poll,
+   however fast the test runs). */
+static void worker_wait (void)
+{
+  int i, ok;
+  for (i = 0; i < 2000; i++)
+    {
+      sound_lock ();
+      ok = !gr_busy (app.eng) || sound_latency () >= 2000;
+      sound_unlock ();
+      if (ok)
+        break;
+      usleep (100);
+    }
+}
+
 int main (void)
 {
   int rc;
+  int mwc = getenv ("GROOVE_TEST_MWC") ? atoi (getenv ("GROOVE_TEST_MWC")) : 0;
+  if (mwc > 0)
+    {
+      fake.mwc_workers = mwc;
+      fake.wait_hook = worker_wait;
+      fake.lock_hook = sound_lock;
+      fake.unlock_hook = sound_unlock;
+      printf ("  (MWC with %d worker cores: sound rendered by a thread)\n", mwc);
+    }
   remove ("/tmp/groove_ui.song");
   remove ("/tmp/groove_ui_drag.song");
   remove ("/tmp/groove_ui.wav");
@@ -1737,6 +1765,15 @@ int main (void)
   CHECK (fake.closed_down && fake.ring == NULL, "on quit: SharedSound handler removed, Wimp_CloseDown");
   CHECK (fake.errors == 6, "six error boxes in all (two quit questions, no web browser, load question, not a file Groove loads, no printer)");
   CHECK (fake.nulls_while_masked == 0, "no null events were forced on the app while it was idle");
+  CHECK (fake.iconbar_sprite_asked == 1 && fake.iconbar_w == 80 && fake.iconbar_h == 74,
+         "the icon bar icon is made as big as its sprite (80 x 74 OS units)");
+  if (mwc > 0)
+    {
+      CHECK (strstr (sound_where (), "another core") != NULL, "with MWC, the sound was rendered on another core");
+      CHECK (!sound_on_worker (), "on quit, the sound thread was stopped");
+    }
+  else
+    CHECK (strstr (sound_where (), "MWC isn't loaded") != NULL, "without MWC, the sound is rendered on this core");
   printf ("  %d polls, %d redraws, %d plots, %d texts, %d SWIs\n",
           fake.polls, fake.redraws, fake.plots, fake.texts, fake.swis);
   printf ("%d checks, %d failed\n", checks, failures);

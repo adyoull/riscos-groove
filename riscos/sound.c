@@ -14,11 +14,27 @@
    window being dragged, a Filer copy), small enough that a key press is
    heard promptly. SharedSound's fill routines resample to the output rate.
 
+   With MWC (0.4.5), the rendering moves to a worker core: one thread,
+   "Groove sound", keeps the ring topped up whether or not Groove has the
+   desktop's attention, and core 0 is left for the windows. The engine and
+   the song are shared, so they are guarded by one lock, which the main
+   thread holds all the time it runs and lets go only in Wimp_Poll and while
+   an error box is up (sound_unlock / sound_lock): the worker renders while
+   Groove waits for the desktop, a chunk at a time. Without MWC, or with
+   Groove$MWC set to 0, nothing changes: the main thread renders on its
+   null events and on every return from the Wimp, as before.
+
    The real fix for latency and for single-tasking moments is to move the
    engine into a module (see the design doc); this file is the first step
    and its interface wouldn't change. */
+#define _GNU_SOURCE                /* pthread_setname_np, on the host's tests */
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <pthread.h>
+#include <sched.h>
 #include <kernel.h>
 #include <swis.h>
 #include "app.h"
@@ -36,6 +52,12 @@ typedef struct
 } ring_block;
 
 extern const char groove_handler[], groove_handler_end[];
+
+#ifndef __riscos__
+/* UnixLib 5.0.3.19's (pthread.h); the tests' fake RISC OS has them. */
+int pthread_mwc_workers_np (void);
+int pthread_attr_setmwc_np (pthread_attr_t *attr, int on);
+#endif
 
 static ring_block *ring;           /* in the RMA: block, then code, then buffer */
 static int handler = -1;
@@ -127,10 +149,14 @@ unsigned sound_underruns (void)
 #define LOW_WATER   (TARGET / 4)    /* frames waiting to play: running low */
 #define FILL_MAX_CS 4               /* the longest one fill renders for */
 #define CHUNK       512             /* frames rendered at a time */
+#define WCHUNK      256             /* ... by the worker, holding the lock */
 static int win_frames, win_cs;
 /* Over a play, for the log: how hard rendering worked on average and at
    worst (per half second), and the most SoundFont voices sounding. */
 static int was_playing, play_frames, play_cs, play_peak, play_voices, play_stolen;
+/* Voices let go, for the main thread to log (the worker makes no file
+   calls: they would wait for core 0). */
+static int shed_pct, shed_before, shed_after, shed_noted;
 
 static int now_cs (void)
 {
@@ -139,34 +165,24 @@ static int now_cs (void)
   return t;
 }
 
-/* Top the ring up to TARGET frames, rendering straight into it, a chunk at
-   a time, stopping early if it's taking too long (the ring runs short
-   rather than the desktop freezing). */
-void sound_fill (gr_engine *e)
+/* Render up to max frames (no more than TARGET queued) into the ring, for
+   at most max_cs, keeping the load figures. Returns the frames still
+   wanted. The ring's fill offset is stored after the sound it covers, with
+   a barrier, so that the handler (on core 0) never plays a word that
+   hasn't arrived. */
+static int render_some (gr_engine *e, int max, int max_cs)
 {
   uint32_t size, fill;
   int want, n, t0, t;
-  if (!ring)
-    return;
-  if (was_playing && !gr_playing (e) && play_frames > 0)
-    {
-      startlog ("sound: rendering took %d%% of the time playing (at worst %d%%), %d SoundFont voices at most, %d notes cut short, %u underruns so far",
-                play_cs * 100 / (play_frames / (GR_RATE / 100)), play_peak, play_voices, gr_gm_stolen () - play_stolen, sound_underruns ());
-      play_stolen = gr_gm_stolen ();
-      play_frames = play_cs = play_peak = play_voices = 0;
-    }
-  was_playing = gr_playing (e);
-  /* With nothing to play, let the ring drain and the handler fill silence:
-     no rendering at all while the desktop is idle. */
-  if (!gr_busy (e))
-    return;
   want = TARGET - sound_latency ();
   if (want <= 0)
-    return;
+    return 0;
+  if (want > max)
+    want = max;
   size = RING_FRAMES * 4;
   fill = ring->fill;
   t0 = t = now_cs ();
-  while (want > 0 && t - t0 < FILL_MAX_CS)
+  while (want > 0 && t - t0 < max_cs)
     {
       n = (int) ((size - fill) / 4);              /* room before the end */
       if (n > want)
@@ -175,7 +191,7 @@ void sound_fill (gr_engine *e)
         n = CHUNK;
       gr_render_words (e, ring->start + fill / 4, n);
       fill = (fill + (uint32_t) n * 4) % size;
-      ring->fill = fill;                           /* one store: now visible */
+      __atomic_store_n (&ring->fill, fill, __ATOMIC_RELEASE);   /* now visible */
       want -= n;
       win_frames += n;
       t = now_cs ();
@@ -196,17 +212,207 @@ void sound_fill (gr_engine *e)
       /* (rendering took win_cs to make win_frames of sound) */
       if (win_cs * GR_RATE > LOAD_MAX * win_frames && sound_latency () < LOW_WATER)
         {
-          int before = gr_gm_voices ();
+          shed_before = gr_gm_voices ();
           gr_gm_shed (80);
-          startlog ("sound: rendering %d%% of the time with %d SoundFont voices: down to %d",
-                    win_cs * GR_RATE / win_frames, before, gr_gm_voices ());
+          shed_pct = win_cs * GR_RATE / win_frames;
+          shed_after = gr_gm_voices ();
+          shed_noted = 1;
         }
       win_frames = win_cs = 0;
     }
+  return TARGET - sound_latency ();
+}
+
+/* The log lines, from the main thread. */
+static void sound_log (gr_engine *e)
+{
+  static int logged_playing;       /* the main thread's own view */
+  int playing = gr_playing (e);
+  if (shed_noted)
+    {
+      shed_noted = 0;
+      startlog ("sound: rendering %d%% of the time with %d SoundFont voices: down to %d",
+                shed_pct, shed_before, shed_after);
+    }
+  if (logged_playing && !playing && play_frames > 0)
+    {
+      startlog ("sound: rendering took %d%% of the time playing (at worst %d%%), %d SoundFont voices at most, %d notes cut short, %u underruns so far",
+                play_cs * 100 / (play_frames / (GR_RATE / 100)), play_peak, play_voices, gr_gm_stolen () - play_stolen, sound_underruns ());
+      play_stolen = gr_gm_stolen ();
+      play_frames = play_cs = play_peak = play_voices = 0;
+    }
+  logged_playing = playing;
+}
+
+/* ---- the worker core (MWC) ------------------------------------------------ */
+
+static pthread_mutex_t eng_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_t worker;
+static int worker_on;              /* set and cleared by the main thread only */
+static int worker_stop;            /* read and written under eng_lock */
+static char worker_why[64];
+
+void sound_lock (void)
+{
+  if (worker_on)
+    pthread_mutex_lock (&eng_lock);
+}
+
+void sound_unlock (void)
+{
+  if (worker_on)
+    pthread_mutex_unlock (&eng_lock);
+}
+
+int sound_on_worker (void) { return worker_on; }
+
+/* Is this the worker thread? (MIDI out, called while rendering, queues
+   rather than making SWIs there.) */
+static __thread int in_worker;    /* each thread its own (UnixLib 5.0.3.11+) */
+
+int sound_in_worker (void)
+{
+  return in_worker;
+}
+const char *sound_where (void) { return worker_why; }
+
+static void nap_ms (int ms)
+{
+  struct timespec ts;
+  ts.tv_sec = 0;
+  ts.tv_nsec = ms * 1000000L;
+  nanosleep (&ts, NULL);
+}
+
+static void *sound_worker (void *arg)
+{
+  gr_engine *e = arg;
+  in_worker = 1;
+  for (;;)
+    {
+      int want = 0, busy;
+      pthread_mutex_lock (&eng_lock);
+      if (worker_stop)                 /* set under the lock (sound_stop) */
+        {
+          pthread_mutex_unlock (&eng_lock);
+          break;
+        }
+      busy = gr_busy (e);
+      if (busy)
+        want = render_some (e, WCHUNK, FILL_MAX_CS);
+      was_playing = gr_playing (e);
+      pthread_mutex_unlock (&eng_lock);
+      /* More to do: go straight round (the main thread can take the lock
+         between chunks). Topped up: wait for a few ms of it to be played.
+         Nothing sounding: look again in 10 ms. */
+      if (!busy)
+        nap_ms (10);
+      else if (want < WCHUNK)
+        nap_ms (3);
+    }
+  return NULL;
+}
+
+/* Is Groove$MWC 0 (spaces allowed)? */
+static int mwc_refused (void)
+{
+  const char *v = getenv ("Groove$MWC");
+  if (!v)
+    return 0;
+  while (*v == ' ')
+    v++;
+  if (*v != '0')
+    return 0;
+  v++;
+  while (*v == ' ')
+    v++;
+  return *v == 0;
+}
+
+/* After sound_init, with the main thread about to run the desktop: start
+   the worker if MWC has a core for it. Without one, sound_fill renders. */
+void sound_start (gr_engine *e)
+{
+  pthread_attr_t attr;
+  int workers = pthread_mwc_workers_np ();
+  if (!ring)
+    return;
+  if (mwc_refused ())
+    {
+      snprintf (worker_why, sizeof worker_why, "on this core (Groove$MWC is 0)");
+      startlog ("sound: rendered %s", worker_why);
+      return;
+    }
+  if (workers <= 0)
+    {
+      snprintf (worker_why, sizeof worker_why, "on this core (MWC isn't loaded)");
+      startlog ("sound: rendered %s", worker_why);
+      return;
+    }
+  if (pthread_attr_init (&attr) != 0)
+    return;
+  pthread_attr_setmwc_np (&attr, 1);
+  pthread_mutex_lock (&eng_lock);          /* the main thread holds it from now on */
+  worker_stop = 0;
+  worker_on = 1;
+  if (pthread_create (&worker, &attr, sound_worker, e) != 0)
+    {
+      worker_on = 0;
+      pthread_mutex_unlock (&eng_lock);
+      pthread_attr_destroy (&attr);
+      snprintf (worker_why, sizeof worker_why, "on this core (no thread)");
+      startlog ("sound: rendered %s", worker_why);
+      return;
+    }
+  pthread_attr_destroy (&attr);
+  pthread_setname_np (worker, "Groove sound");
+  {
+    /* Ahead of other programs' bulk work on the workers (MWC 1.17 and
+       later; refused before, which is harmless). */
+    struct sched_param sp;
+    memset (&sp, 0, sizeof sp);
+    sp.sched_priority = 8;
+    pthread_setschedparam (worker, SCHED_OTHER, &sp);
+  }
+  snprintf (worker_why, sizeof worker_why, "on another core (MWC, %d worker%s)",
+            workers, workers == 1 ? "" : "s");
+  startlog ("sound: rendered %s", worker_why);
+}
+
+/* At quit (and at exit): stop the worker before the engine or the ring
+   goes. The main thread holds the lock, so it lets go to let the worker
+   finish its chunk and see the stop. */
+void sound_stop (void)
+{
+  if (!worker_on)
+    return;
+  worker_stop = 1;
+  pthread_mutex_unlock (&eng_lock);
+  pthread_join (worker, NULL);
+  worker_on = 0;
+}
+
+/* Top the ring up to TARGET frames, rendering straight into it, a chunk at
+   a time, stopping early if it's taking too long (the ring runs short
+   rather than the desktop freezing). With the worker, only the log. */
+void sound_fill (gr_engine *e)
+{
+  if (!ring)
+    return;
+  sound_log (e);
+  if (worker_on)
+    return;
+  was_playing = gr_playing (e);
+  /* With nothing to play, let the ring drain and the handler fill silence:
+     no rendering at all while the desktop is idle. */
+  if (!gr_busy (e))
+    return;
+  render_some (e, TARGET, FILL_MAX_CS);
 }
 
 void sound_close (void)
 {
+  sound_stop ();
   if (handler >= 0)
     _swix (SharedSound_RemoveHandler, _IN (0), handler);
   handler = -1;

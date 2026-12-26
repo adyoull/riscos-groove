@@ -173,6 +173,15 @@ Maestro music
   stereo position, and (into an empty song) the tempo, key and time
   signatures. Each channel's voice gets the nearest SoundFont sound.
 
+Other cores (MWC)
+  Groove makes its sound on another core of the processor when MWC is
+  loaded (MWC comes in !Cores), so playing carries on smoothly while the
+  desktop is busy and the computer's first core is left for the windows.
+  MWC isn't needed: without it, Groove makes its sound on the first core,
+  as it always has. *Set Groove$MWC 0 before starting Groove keeps it there.
+  Don't load any other multicore module at the same time as MWC: the
+  machine will crash.
+
 Requirements: RISC OS 5 on an ARMv7 machine with VFP (a Raspberry Pi 2 or
 later); SharedUnixLibrary 1.16 or later and ARMEABISupport from PackMan.
 Recommended: SoftMIDI from PackMan, for SoundFont sounds.

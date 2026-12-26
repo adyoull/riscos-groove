@@ -2,11 +2,28 @@
 
 ## 0.4.5 (not released yet)
 
-- Built with riscos-crossdev 1.14 and its UnixLib 5.0.3.12, which is
-  faster at comparing and searching text (strstr, strcmp, memcmp and
-  others), so large MuseScore and MusicXML files import a little
-  faster. 5.0.3.12 gives its own data word alignment, so Groove still
-  starts with alignment exceptions turned on.
+- **Sound on another core with MWC.** When MWC is loaded (from
+  !Cores), one thread, "Groove sound", makes the sound on a worker core
+  at a raised priority, so playing carries on smoothly while other
+  programs keep the desktop busy, and the first core is left for the
+  windows. Without MWC, Groove makes its sound on the first core as
+  before; `*Set Groove$MWC 0` keeps it there with MWC loaded. The start-up
+  log says which. MIDI out sent while rendering is queued and sent from
+  the first core. !Help says not to load another multicore module with
+  MWC.
+- **New icon** (the owner's artwork), made with Strada's sprite maker:
+  32-bit sprites with 8-bit alpha masks, so the outline is smooth on the
+  icon bar and in the Filer, in `!Sprites` (90 dpi) and `!Sprites11`
+  (180 dpi). The icon bar icon takes the sprite's own size (it was a fixed
+  68 x 68 box, which would have clipped it).
+- Built with riscos-crossdev 1.20 and UnixLib 5.0.3.19 (whose
+  `pthread_mwc_workers_np` says whether there's a core to ask for). Since
+  5.0.3.11 UnixLib is faster at comparing and searching text (strstr,
+  strcmp, memcmp and others), so large MuseScore and MusicXML files
+  import a little faster; since 5.0.3.12 it gives its own data word
+  alignment, so Groove still starts with alignment exceptions turned on.
+- Tests: the whole Wimp front-end script runs twice, the second time with
+  a sound thread rendering throughout.
 
 ## 0.4.4 (24 November 2026)
 
