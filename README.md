@@ -10,7 +10,7 @@ can also use a SoundFont's 128 General MIDI instruments and drum kits.
 
 ![Groove: three loops in a song, with the loop browser](docs/guide/images/loops-dropped.png)
 
-**Status: 0.4.4, an early version.** Tested on a Raspberry Pi 4 with RISC OS
+**Status: 0.4.5, an early version.** Tested on a Raspberry Pi 4 with RISC OS
 5.31, and in RISC OS 5.31-5 under emulation on Linux.
 
 ## What it does
@@ -148,7 +148,7 @@ keyboard:
 
 ## Installing
 
-1. Download `Groove-0.4.4.zip` from the release page and unzip it with SparkFS
+1. Download `Groove-0.4.5.zip` from the release page and unzip it with SparkFS
    or PackMan's unzip, so the files keep their RISC OS file types.
 2. Copy `!Groove` to wherever you keep your applications.
 3. For SoundFont sounds, install **SoftMIDI** from PackMan, and open the
@@ -161,12 +161,9 @@ SoftMIDI or a SoundFont.
 
 ## Building
 
-With [riscos-crossdev](https://github.com/adyoull/riscos-crossdev) (v1.20 or
-later) checked out beside this directory, and UnixLib 5.0.3.19 or later
-(Groove calls its `pthread_mwc_workers_np`). Until a crossdev release
-carries 5.0.3.19, put riscos-unixlib's v5.0.3.19 `libunixlib.a` and
-`pthread.h` into the toolchain, and build with `TICKER_BLOCK=800` (crossdev's
-UnixLib check expects 5.0.3.18's 640-byte pthread block):
+With [riscos-crossdev](https://github.com/adyoull/riscos-crossdev) (v1.21 or
+later, which has UnixLib 5.0.3.19: Groove calls its `pthread_mwc_workers_np`)
+checked out beside this directory:
 
 ```sh
 make RCD_DIR=../riscos-crossdev     # out/Groove.zip: unzip on RISC OS, run !Groove

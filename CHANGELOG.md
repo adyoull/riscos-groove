@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.5 (not released yet)
+## 0.4.5 (27 December 2026)
 
 - **Sound on another core with MWC.** When MWC is loaded (from
   !Cores), one thread, "Groove sound", makes the sound on a worker core
@@ -16,7 +16,7 @@
   icon bar and in the Filer, in `!Sprites` (90 dpi) and `!Sprites11`
   (180 dpi). The icon bar icon takes the sprite's own size (it was a fixed
   68 x 68 box, which would have clipped it).
-- Built with riscos-crossdev 1.20 and UnixLib 5.0.3.19 (whose
+- Built with riscos-crossdev 1.21 and its UnixLib 5.0.3.19 (whose
   `pthread_mwc_workers_np` says whether there's a core to ask for). Since
   5.0.3.11 UnixLib is faster at comparing and searching text (strstr,
   strcmp, memcmp and others), so large MuseScore and MusicXML files
